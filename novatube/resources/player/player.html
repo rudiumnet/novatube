@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Identify this API client to the embedded player (YouTube Required Minimum Functionality). -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="icon" href="data:,">
+<title>NovaTube Player</title>
+<style>
+  :root { --bg: #191B20; --radius: 14px; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); }
+  #frame { position: absolute; inset: 0; border-radius: var(--radius); overflow: hidden; background: #000; }
+  #player, #frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+</style>
+<script>/*QWEBCHANNEL*/</script>
+</head>
+<body>
+<div id="frame"><div id="player"></div></div>
+<script>
+(function () {
+  "use strict";
+  // ---------------------------------------------------------------- bridge to NovaTube (Qt WebChannel)
+  var bridge = null, pending = [];
+  function send(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    if (bridge && typeof bridge[name] === "function") {
+      try { bridge[name].apply(bridge, args); } catch (e) {}
+    } else {
+      pending.push([name, args]);
+    }
+  }
+  new QWebChannel(qt.webChannelTransport, function (channel) {
+    bridge = channel.objects.bridge;
+    var queued = pending; pending = [];
+    queued.forEach(function (p) { try { bridge[p[0]].apply(bridge, p[1]); } catch (e) {} });
+    send("jsReady");
+  });
+
+  // ---------------------------------------------------------------- YouTube IFrame Player API
+  var S = { player: null, apiReady: false, want: null, current: null, timer: null, state: -1 };
+
+  window.onYouTubeIframeAPIReady = function () {
+    S.apiReady = true;
+    send("apiReady");
+    if (S.want) { var w = S.want; S.want = null; create(w); }
+  };
+
+  function loadApi() {
+    var s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    s.async = true;
+    s.onerror = function () { send("apiFailed", "network"); };
+    document.head.appendChild(s);
+  }
+  loadApi();
+
+  function playerVars(r) {
+    var o = r.opts || {};
+    var v = {
+      autoplay: r.autoplay ? 1 : 0,
+      controls: o.nativeControls ? 1 : 0,       // documented parameter; NovaTube draws its own dock outside the video
+      disablekb: o.nativeControls ? 0 : 1,      // NovaTube handles keyboard shortcuts itself
+      fs: 0,                                    // fullscreen is NovaTube's own (the whole window)
+      rel: 0,
+      iv_load_policy: 3,
+      playsinline: 1,
+      enablejsapi: 1,
+      origin: window.location.origin,
+      start: Math.max(0, Math.floor(r.start || 0))
+    };
+    if (o.cc) { v.cc_load_policy = 1; }
+    if (o.ccLang) { v.cc_lang_pref = o.ccLang; }
+    if (o.hl) { v.hl = o.hl; }
+    return v;
+  }
+
+  function sameOptions(a, b) { return JSON.stringify(a || {}) === JSON.stringify(b || {}); }
+
+  function create(r) {
+    if (S.player) { try { S.player.destroy(); } catch (e) {} S.player = null; }
+    document.getElementById("frame").innerHTML = '<div id="player"></div>';
+    S.current = r;
+    S.state = -1;
+    var host = (r.opts && r.opts.privacy) ? "https://www.youtube-nocookie.com" : "https://www.youtube.com";
+    S.player = new YT.Player("player", {
+      host: host,
+      width: "100%",
+      height: "100%",
+      videoId: r.id,
+      playerVars: playerVars(r),
+      events: {
+        onReady: function () {
+          var p = S.player;
+          try {
+            p.setVolume(r.volume);
+            if (r.muted) { p.mute(); } else { p.unMute(); }
+            if (r.rate && r.rate !== 1) { p.setPlaybackRate(r.rate); }
+            send("onRates", JSON.stringify(p.getAvailablePlaybackRates() || [1]));
+          } catch (e) {}
+          send("onReady");
+          if (r.autoplay) { try { p.playVideo(); } catch (e) {} }
+          schedule();
+        },
+        onStateChange: function (e) { S.state = e.data; send("onState", e.data); schedule(); },
+        onError: function (e) { send("onError", e.data); },
+        onPlaybackRateChange: function (e) { send("onRate", e.data); }
+      }
+    });
+  }
+
+  function tick() {
+    var p = S.player;
+    if (!p || typeof p.getCurrentTime !== "function") { return; }
+    try { send("onProgress", p.getCurrentTime() || 0, p.getDuration() || 0, p.getVideoLoadedFraction() || 0); } catch (e) {}
+  }
+
+  function schedule() {
+    if (S.timer) { clearInterval(S.timer); }
+    var fast = S.state === 1 || S.state === 3;
+    S.timer = setInterval(tick, fast ? 200 : 1000);
+    tick();
+  }
+
+  function call(fn) {
+    return function () {
+      var p = S.player;
+      if (!p || typeof p[fn] !== "function") { return; }
+      try { p[fn].apply(p, arguments); } catch (e) {}
+    };
+  }
+
+  window.nova = {
+    load: function (r) {
+      if (!S.apiReady) { S.want = r; return; }
+      if (S.player && S.current && sameOptions(S.current.opts, r.opts) && typeof S.player.loadVideoById === "function") {
+        S.current = r;
+        if (r.autoplay) { S.player.loadVideoById({ videoId: r.id, startSeconds: r.start || 0 }); }
+        else { S.player.cueVideoById({ videoId: r.id, startSeconds: r.start || 0 }); }
+        return;
+      }
+      create(r);
+    },
+    recreate: function (opts, start, autoplay, volume, muted, rate) {
+      if (!S.current) { return; }
+      var r = Object.assign({}, S.current, { opts: opts, start: start, autoplay: autoplay, volume: volume, muted: muted, rate: rate });
+      if (!S.apiReady) { S.want = r; return; }
+      create(r);
+    },
+    play: call("playVideo"),
+    pause: call("pauseVideo"),
+    stop: call("stopVideo"),
+    seek: function (t, ahead) {
+      var p = S.player;
+      if (p && typeof p.seekTo === "function") { p.seekTo(t, ahead !== false); setTimeout(tick, 60); }
+    },
+    volume: function (v) { var p = S.player; if (p && p.setVolume) { p.setVolume(v); } },
+    mute: call("mute"),
+    unmute: call("unMute"),
+    rate: function (r) { var p = S.player; if (p && p.setPlaybackRate) { p.setPlaybackRate(r); } },
+    theme: function (bg, radius) {
+      document.documentElement.style.setProperty("--bg", bg);
+      document.documentElement.style.setProperty("--radius", radius + "px");
+    },
+    clear: function () {
+      if (S.player) { try { S.player.destroy(); } catch (e) {} S.player = null; }
+      S.current = null; S.want = null;
+      if (S.timer) { clearInterval(S.timer); S.timer = null; }
+      document.getElementById("frame").innerHTML = '<div id="player"></div>';
+    }
+  };
+})();
+</script>
+</body>
+</html>
