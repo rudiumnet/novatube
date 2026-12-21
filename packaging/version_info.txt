@@ -1,0 +1,30 @@
+# UTF-8
+# Windows version resource for NovaTube.exe (used by PyInstaller's --version-file / spec "version").
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),
+    prodvers=(1, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+      StringTable(
+        u'040904B0',
+        [StringStruct(u'CompanyName', u'NovaTube'),
+        StringStruct(u'FileDescription', u'NovaTube - desktop client for YouTube'),
+        StringStruct(u'FileVersion', u'1.0.0.0'),
+        StringStruct(u'InternalName', u'NovaTube'),
+        StringStruct(u'LegalCopyright', u'NovaTube contributors. Unofficial client; not affiliated with YouTube or Google.'),
+        StringStruct(u'OriginalFilename', u'NovaTube.exe'),
+        StringStruct(u'ProductName', u'NovaTube'),
+        StringStruct(u'ProductVersion', u'1.0.0')])
+      ]),
+    VarFileInfo([VarStruct(u'Translation', [1033, 1200])])
+  ]
+)

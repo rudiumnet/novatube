@@ -1,0 +1,9 @@
+# NovaTube runtime dependencies (tested with Python 3.11-3.13 and PySide6 6.12.1)
+PySide6>=6.8,<6.13
+requests>=2.31
+keyring>=25.0
+tzdata>=2024.1; sys_platform == "win32"
+
+# Real audio visualiser (Windows WASAPI loopback). Optional: NovaTube runs without them.
+numpy>=1.26; sys_platform == "win32"
+PyAudioWPatch>=0.2.12; sys_platform == "win32"
